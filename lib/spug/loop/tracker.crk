@@ -160,6 +160,14 @@ class Tracker : Window {
         }
     }
 
+    ## Delete the selected event.
+    void delete() {
+        if (__selectedEvent) {
+            track.remove(__selectedEvent);
+            __selectedEvent = null;
+        }
+    }
+
     void paint() {
         gc := getGraphicsContext();
         gc.fillRect(0, 0, width, height, backgroundAttr, b' ');
@@ -315,6 +323,11 @@ alias TrackObj = ObjOf[OmniTrack];
         return 1;
     }
 
+    @function(Tracker) int delete() {
+        self.delete();
+        return 1;
+    }
+
     @function(Tracker) MidiEvent selectedEvent() {
         return self.selectedEvent;
     }
@@ -348,6 +361,7 @@ alias TrackObj = ObjOf[OmniTrack];
     result.define('left', left(tracker));
     result.define('right', right(tracker));
     result.define('quantize', quantize(tracker));
+    result.define('delete', delete(tracker));
     result.define('selectedEvent', selectedEvent(tracker));
     result.define('getTrack', getTrack(tracker));
     result.define('setTrack', setTrack(tracker));
