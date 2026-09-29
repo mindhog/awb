@@ -113,7 +113,8 @@ class TrackList : Window {
 
     byte
         normalAttr = 6,  # cyan
-        selectionAttr = 0x47; # white on blue
+        selectedFocusedAttr = 0x47,  # white on blue
+        selectedUnfocusedAttr = 0x86;  # Underlined cyan.
 
     alias EventCallback = Functor2[bool, TrackList, Event];
     HashMap[int, EventCallback] __bindings = {};
@@ -121,6 +122,10 @@ class TrackList : Window {
 
     ## The start position of the left edge of the track viewer in midi pulses.
     int left;
+
+    byte oper .selectedAttr() {
+        return getFocus() ? selectedFocusedAttr : selectedUnfocusedAttr;
+    }
 
     @final void reloadTracks() {
         # Set the GC flag for each extension so we can clean up the unused
@@ -195,7 +200,7 @@ class TrackList : Window {
             if (top + row >= tracks.count())
                 break;
 
-            attr := (row + top == selection) ? selectionAttr : normalAttr;
+            attr := (row + top == selection) ? selectedAttr : normalAttr;
             track := tracks[top + row];
             gc.write(0, row + 1, attr, track.name);
             ext := _trackExtensions.get(track.name);

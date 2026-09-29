@@ -31,7 +31,8 @@ class Tracker : Window {
         velAttr = 3,
         timeAttr = 6,
         punctAttr = 3,
-        selectedAttr = 0x40;
+        selectedFocusedAttr = 0x40,
+        selectedUnfocusedAttr = 0x80;
 
     Track track;
 
@@ -59,6 +60,10 @@ class Tracker : Window {
     MidiEvent __selectedEvent;
 
     HashMap[int, Functor2[bool, Tracker, Event]] __callbacks = {};
+
+    byte oper .selectedAttr() {
+        return getFocus() ? selectedFocusedAttr : selectedUnfocusedAttr;
+    }
 
     oper init(Window parent, Track track) : Window(parent), track = track {}
 
