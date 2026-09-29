@@ -41,7 +41,7 @@ class Tracker : Window {
 
     # Steps per beat.  In regular mode, this is the number of rows that we
     # will render for each beat.
-    int __spb = 4;
+    int spb = 4;
 
     # If true, events are rendered more compactly with the next row containing
     # events from the next point in time (the default is tradtional tracker
@@ -85,7 +85,7 @@ class Tracker : Window {
     }
 
     # Returns pulses per step.
-    @define __getPPS() { __ppb / __spb }
+    @define __getPPS() { __ppb / spb }
 
     ## Returns the total number of steps represented by the track.
     uint __getSteps() {
@@ -323,6 +323,15 @@ alias TrackObj = ObjOf[OmniTrack];
         return 1;
     }
 
+    ## Sets the number of steps (tracker rows) rendered for each beat.
+    ##
+    ## This should always be a divisor of the measure, if it's not the tracker
+    ## will be rendered as a fraction of the number of pulses per measure.
+    @function(Tracker) int setStepsPerBeat(int spb) {
+        self.spb = spb;
+        return spb;
+    }
+
     @function(Tracker) int quantize() {
         self.quantize();
         return 1;
@@ -365,6 +374,7 @@ alias TrackObj = ObjOf[OmniTrack];
     result.define('down', down(tracker));
     result.define('left', left(tracker));
     result.define('right', right(tracker));
+    result.define('setStepsPerBeat', setStepsPerBeat(tracker));
     result.define('quantize', quantize(tracker));
     result.define('delete', delete(tracker));
     result.define('selectedEvent', selectedEvent(tracker));

@@ -186,6 +186,16 @@ def editInTracker {parent onTerminate track index} {
     # DEL deletes the current event.
     result bind $KEY_DEL { result delete }
 
+    # Virgule key ('/') brings up a window to set steps-per-beat.
+    result bind 47 {
+
+        def enterCallback {text} {
+            result setStepsPerBeat [+ $text]
+        }
+
+        EntryBar $parent 1 'Steps-per-beat' $enterCallback $result
+    }
+
     # Send midi events to the tracker.
     var ep [result makeMidiEventProcessor [getMessageQueue]]
     get_engine | addInputProcessor $ep
