@@ -799,7 +799,6 @@ def showAudioSourceMenu {parent alternate textWidget} {
 var patterns [map]
 
 var projectBasename 'project-auto'
-var projectFilename [format $projectBasename '.crash']
 var midiOutChannel [+ 0]
 
 def writeTrackAttrs {out index} {
@@ -839,9 +838,10 @@ def saveProject {} {
     var i 0
     var ppb [get_engine | getPPB]
     var tempo [+ [get_tempo] 0.0]
-    var out [open $projectFilename w]
-    out write [importer 'makeProject track vol pan gain midiTrack patterns']
+    var out [open [format $projectBasename '.crash'] w]
+    out write [importer 'makeProject track vol pan gain midiTrack patterns projectBasename']
     out write 'var project [makeProject]\n'
+    out write [format 'set projectBasename ' $projectBasename '\n']
 
     out write [
         format 'get_engine | setMeasure ' [get_engine | getMeasure] '\n'
