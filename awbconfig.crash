@@ -1031,8 +1031,9 @@ def v {} 'Bring up the text panel UI.' {
                 var eng [get_engine]
                 var section [eng getCurrentSection]
                 var sel [tracklist getSelection]
-                var track [section getTrack $sel]
-                patterns put $text [track mutable]
+                var track [section getTrack $sel | mutable]
+                track setName $text
+                patterns put $text
             }
             EntryBar $bottomBar 1 'Pattern:' $callback $tracklist
         }

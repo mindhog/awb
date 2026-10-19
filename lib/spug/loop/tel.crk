@@ -675,6 +675,11 @@ MutMidiTrackObj makeMutMidiTrackObj(Track track) {
         return self.name;
     }
 
+    @function(MutMidiTrack) int setName(String name) {
+        self.name = name;
+        return 0;
+    }
+
     ## Returns true if the track is a midi track.
     @function(MutMidiTrack) bool isMidi() { return true }
 
@@ -728,6 +733,7 @@ MutMidiTrackObj makeMutMidiTrackObj(Track track) {
     }
 
     result.define('getName', getName(mutTrack));
+    result.define('setName', setName(mutTrack));
     result.define('isMidi', isMidi(mutTrack));
     result.define('dump', dump(mutTrack));
     result.define('crunch', crunch(mutTrack));
