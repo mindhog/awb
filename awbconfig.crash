@@ -204,6 +204,34 @@ def editInTracker {parent onTerminate track index} {
     give $result
 }
 
+def newPattern {parent bottomBar onTerminate} {
+    var track ''
+    var prevParcel [parent getParcel]
+
+    def myTerminate {} {
+        patterns put [track getName] $track
+        parent setParcel $prevParcel
+        onTerminate
+    }
+
+    def gotName {name} {
+        if {give $name} {} else {
+            onTerminate
+            return
+        }
+
+        # Create a single measure track.
+        set track [MutMidiTrack $name]
+        track add [
+            EndTrack [get_engine | getCurrentSection | getMeasureSize]
+        ]
+
+        parent setParcel [editInTracker $parent $myTerminate $track mutable]
+    }
+
+    EntryBar $bottomBar 1 'Pattern name:' $gotName ''
+}
+
 def setArrangerBindings {arranger onTerminate store parent} {
     arranger bind $KEY_LEFT {arranger prevCol}
     arranger bind $KEY_RIGHT {arranger nextCol}
@@ -1096,6 +1124,13 @@ def v {} 'Bring up the text panel UI.' {
         # Lower-case "a" to add a new arrangement.
         bind 97 {
             newArrangement $centerPane $bottomBar [
+                def _ {} {tracklist setFocus [+ 1]}
+            ]
+        }
+
+        # Lowe-case "p" to add a new pattern.
+        bind 112 {
+            newPattern $centerPane $bottomBar [
                 def _ {} {tracklist setFocus [+ 1]}
             ]
         }
