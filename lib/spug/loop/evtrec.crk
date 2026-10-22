@@ -6,14 +6,14 @@ import crack.fs makePath, Path;
 import crack.functor Functor2;
 import crack.io cerr, Formatter, FStr, StandardFormatter;
 import crack.lang Exception, InvalidArgumentError, StaticString;
-import crack.midi.event ChannelEvent, ControlChange, Event;
+import crack.midi.event ChannelEvent, ControlChange, Event, Track;
 import crash.collections wrapIterator, Iter;
 import crash.crash parseBlockArg, Block, Builtin, EvalContext, Obj, ObjOf,
     ParmInfo;
 import crash.types BoolObj, FloatObj, IntObj;
-import spug.loop.model EventContext;
-import spug.loop.jack Mixer, MultiChannelVolume, WaveManager, WaveModel,
-    PCMTrackAdapter;
+import spug.loop.model EventContext, OmniTrack;
+import spug.loop.jack Mixer, NullAdapter, MultiChannelVolume, WaveManager,
+    WaveModel, PCMTrackAdapter;
 import .engine AWBEngine;
 import .plugins PluginInstance, PluginLibrary;
 import .plugincmds makeComponentObj, makeEffectObj;
@@ -358,6 +358,34 @@ class Project {
         out `load $(dir/filename)\n`;
     }
 
+    ## Adds a new midi track to the project.
+    ##
+    ## This is currently very limited, as volumeController and panController
+    ## aren't actually used.
+    ##
+    ## For this to work correctly, we need to route the outputs of the midi
+    ## instruments (e.g. local fluidsynth, zyn, external instruments...) back
+    ## into dedicated jack inputs so we can control volume, panning, and
+    ## additional components.
+    void addTrack(Track track,
+                  int volumeController,
+                  int panController) {
+        # Create a bogus PCMTrackAdapter.
+        __addChannel(NullAdapter(1), volumeController, panController);
+        engine.addMidiTrack(track);
+    }
+
+    ## Add a new OmniTrack to the project.
+    ##
+    ## This has the same limitations as the midi track overload.
+    void addTrack(OmniTrack track,
+                  int volumeController,
+                  int panController) {
+        # Create a bogus PCMTrackAdapter.
+        __addChannel(NullAdapter(1), volumeController, panController);
+        engine.addTrack(track);
+    }
+
     ## Adds a new wave model (complete with channel controls).
     ##
     ## In addition to the model itself, 'trackName' is the name displayed for
@@ -509,6 +537,21 @@ class Project {
                                         int volumeController
                                         ) {
     self.addTrack(filename, panController, volumeController);
+    return 0;
+}
+
+@function(Project) int Project_addMidiTrack(Track track, int panController,
+                                            int volumeController
+                                            ) {
+    self.addTrack(track, panController, volumeController);
+    return 0;
+}
+
+@function(Project) int Project_addOmniTrack(OmniTrack track,
+                                            int panController,
+                                            int volumeController
+                                            ) {
+    self.addTrack(track, panController, volumeController);
     return 0;
 }
 
@@ -669,6 +712,8 @@ Obj makeEventRecorderModule(AWBEngine engine) {
         obj := Obj();
         proj := Project(self.engine, dir);
         obj.define('addTrack', Project_addTrack(proj));
+        obj.define('addMidiTrack', Project_addMidiTrack(proj));
+        obj.define('addOmniTrack', Project_addOmniTrack(proj));
         obj.define('addWaveModel', Project_addWaveModel(proj));
         obj.define('addPassThrough', Project_addPassThrough(proj));
         obj.define('setGain', Project_setGain(proj));

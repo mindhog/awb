@@ -303,6 +303,11 @@ class AWBEngine @impl ModelObserver {
         #__midi.setPPB(file.ticksPerQN);
     }
 
+    ## Add a single midi track.
+    void addMidiTrack(Track track) {
+        __project.addTrack(MidiTrack(track));
+    }
+
     ## Set the track name to be used for all subsequent midi recordings.
     void setMidiRecordTrackName(String name) {
         __midi.setRecordTrackName(name);

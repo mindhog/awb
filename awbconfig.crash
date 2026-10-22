@@ -346,16 +346,17 @@ def trackwm {model name loader} 'Add a WaveModel track.' {
 
 def midiTrack {file} 'Add a new midi track: midiTrack <file>' {
     prerr [format 'loading midi file ' $file '\n']
-    var eng [getAWBEngine]
-    eng loadMidiFile $file
 
-    # Get the last track, which will be the last midi track loaded from the
-    # file.  Since a midi file can contain multiple tracks, this won't capture
-    # the other tracks in the file.  However, these also won't have track info
-    # entries, so the whole thing is already kind of broken.
-    var track [[getTracks] last]
-    var trackIndex [- [[getTracks] count] 1]
+    project addMidiTrack [readMidiFile $file | getTracks | get 0] \
+        [tcf getVolCC $trackNum] [tcf getPanCC $trackNum]
+    set trackNum [+ $trackNum 1]
+}
 
+def arrangementTrack {arrangement name} \
+    'Add a new arrangement track: arrangementTrack <MidiArrangement> <name>' {
+    project addOmniTrack [arrangement toOmniTrack $name] \
+        [tcf getVolCC $trackNum] [tcf getPanCC $trackNum]
+    set trackNum [+ $trackNum 1]
 }
 
 ## Adds a new "bus" (pass-through).  Argument is an array of one or two input
@@ -867,12 +868,18 @@ def saveProject {} {
     var ppb [get_engine | getPPB]
     var tempo [+ [get_tempo] 0.0]
     var out [open [format $projectBasename '.crash'] w]
-    out write [importer 'makeProject track vol pan gain midiTrack patterns projectBasename']
+    out write [
+        importer [
+            format 'makeProject track vol pan gain midiTrack patterns ' \
+                'projectBasename arrangementTrack'
+        ]
+    ]
     out write 'var project [makeProject]\n'
     out write [format 'set projectBasename ' $projectBasename '\n']
 
     out write [
         format 'get_engine | setMeasure ' [get_engine | getMeasure] '\n'
+        format 'set_tempo ' [get_tempo] '\n'
     ]
 
     patterns iter | each pattern {
@@ -897,8 +904,7 @@ def saveProject {} {
                 ]
             }
             out write [
-                format 'get_engine | addTrack [arr toOmniTrack ' \
-                    [track getName] ']\n'
+                format 'arrangementTrack $arr ' [track getName] '\n'
             ]
         } elif {track isMidi} {
             exportMidiFile [format [track getName] '.mid'] $i
@@ -915,12 +921,9 @@ def saveProject {} {
     set out [open [format $projectBasename '-settings.crash'] w]
     set i [+ 0]
     [getTracks] each track {
-        if {track isMidi} {
-        } else {
-            out write [format 'vol ' $i ' ' [getVol $i] '\n']
-            out write [format 'pan ' $i ' ' [getPan $i] '\n']
-            set i [+ $i 1]
-        }
+        out write [format 'vol ' $i ' ' [getVol $i] '\n']
+        out write [format 'pan ' $i ' ' [getPan $i] '\n']
+        set i [+ $i 1]
     }
 }
 

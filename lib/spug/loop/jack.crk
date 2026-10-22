@@ -439,6 +439,18 @@ class MultiChannelVolume : SimpleComponent {
     }
 }
 
+
+class NullAdapter : PCMTrackAdapter {
+    oper init(int numChannels) : PCMTrackAdapter(numChannels) {}
+    void process(BufferVector bufs, uint32 frameCount) {}
+    void _forward(uint frames) {}
+    void seek(uint frame) {}
+    uint getFrameCount() { return 0 }
+    uint getRate() { return 0 }
+    uint getNumTracks() { return 0 }
+    intz getPos() { return 0 }
+}
+
 ## A pass through adapter just adds a jack input to the mix (with volume,
 ## panning and effects like any other PCMTrackAdapter).
 ##
