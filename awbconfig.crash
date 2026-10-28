@@ -1,6 +1,6 @@
 # Standard configuration stuff.
 import [collections] array map
-import [stdlib] exists open
+import [stdlib] cwd exists open
 
 import [collections] map range
 
@@ -55,6 +55,16 @@ def makeProject {} {
     set project $result
 
     give $result
+}
+
+def newProject {name} \
+    'Create a new project in the current directory.
+
+    "name" is the project basename.
+    ' {
+    set scriptDir [cwd]
+    set projectBasename $name
+    set project [makeProject]
 }
 
 # Default "track controller functions" -- see info below.
@@ -294,7 +304,7 @@ def newArrangement {parent entryParent onTerminate} {
         set index [getTracks | count]
         set name $trackName
         var eng [get_engine]
-        eng addTrack [arrangement toOmniTrack $trackName]
+        project addOmniTrack [arrangement toOmniTrack $trackName]
         var tpm [* [eng getPPB] [eng getMeasure]]
 
         var arranger [
@@ -314,6 +324,8 @@ def editArrangement {parent onTerminate track index} {
     var arrangement [track getArrangement]
 
     def store {} {
+        # We can do this directly against the engine for now (instead of the
+        # project) since the project channel stays the same.
         get_engine | replaceTrack $index [
             arrangement toOmniTrack [track getName]
         ]
