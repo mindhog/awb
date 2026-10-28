@@ -242,6 +242,33 @@ def newPattern {parent bottomBar onTerminate} {
     EntryBar $bottomBar 1 'Pattern name:' $gotName ''
 }
 
+def showPatternList {parent} {
+    var prevParcel [parent getParcel]
+    var list [List $parent -1]
+    parent setParcel $list
+    list setFocus [+ 1]
+
+    list bind $KEY_F3 {
+        parent setParcel $prevParcel
+    }
+
+    list bind $KEY_ENTER {
+        var track [patterns get [patternArray get [list getSelection]]]
+
+        def onTerminate {} {
+            parent setParcel $prevParcel
+        }
+
+        parent setParcel [editInTracker $parent $onTerminate $track mutable]
+    }
+
+    var patternArray [array]
+    patterns iter | each pattern {
+        list add [pattern key]
+        patternArray add [pattern key]
+    }
+}
+
 def setArrangerBindings {arranger onTerminate store parent} {
     arranger bind $KEY_LEFT {arranger prevCol}
     arranger bind $KEY_RIGHT {arranger nextCol}
@@ -1143,11 +1170,16 @@ def v {} 'Bring up the text panel UI.' {
             ]
         }
 
-        # Lowe-case "p" to add a new pattern.
-        bind 112 {
+        # Upper-case "P" to add a new pattern.
+        bind 80 {
             newPattern $centerPane $bottomBar [
                 def _ {} {tracklist setFocus [+ 1]}
             ]
+        }
+
+        # Lower-case "p" to list the patterns.
+        bind 112 {
+            showPatternList $centerPane
         }
 
         setStatusText 'AWB -- <Space> toggle play, <q> to quit, <Left> back, <Right> Forward'
