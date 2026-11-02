@@ -415,6 +415,35 @@ class MultiChannelVolume : SimpleComponent {
         headComponent = component;
     }
 
+    ## Inserts the component at the specified index.  If the index is greater
+    ## than that of the mixer, inserts before the mixer.
+    @final void insertComponent(int index, Component component) {
+        if (!index || headComponent is mixer) {
+            insertComponent(component);
+            return;
+        }
+
+        Component last = headComponent;
+        while (--index && last.next && Mixer.cast(last.next, null) !is mixer)
+            last = last.next;
+
+        last.append(component);
+    }
+
+    ## Append the component to the end of the chain, right before the mixer.
+    @final void appendComponent(Component component) {
+        if (Mixer.cast(headComponent, null) is mixer) {
+            insertComponent(component);
+            return;
+        }
+
+        Component last = headComponent;
+        while (last.next && Mixer.cast(last.next, null) !is mixer)
+            last = last.next;
+
+        last.append(component);
+    }
+
     ## Removes the component from the chain.
     @final void deleteComponent(Component component) {
         # There should always be a head component (at minimum, the mixer) but

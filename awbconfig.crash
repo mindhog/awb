@@ -916,7 +916,7 @@ def writeTrackAttrs {out index} {
                 format \
                     'var ' $id ' [project makePluginInst ' $id ' \'' [comp name] \
                         '\']\n' \
-                    'project insertComponent ' $index ' $' $id '\n'
+                    'project appendComponent ' $index ' $' $id '\n'
             ]
         }
     }

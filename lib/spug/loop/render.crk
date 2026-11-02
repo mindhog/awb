@@ -109,6 +109,12 @@ class Renderer {
         void insertComponent(Component comp) {
             adapter.insertComponent(comp);
         }
+        void insertComponent(int index, Component comp) {
+            adapter.insertComponent(index, comp);
+        }
+        void appendComponent(Component comp) {
+            adapter.appendComponent(index, comp);
+        }
         void deleteComponent(Component comp) {
             adapter.deleteComponent(comp);
         }
@@ -174,6 +180,14 @@ class Renderer {
     }
 
     void insertComponent(int track, Component comp) {
+        __trackInfo[track].insertComponent(comp);
+    }
+
+    void insertComponent(int track, int compIndex, Component comp) {
+        __trackInfo[track].insertComponent(compIndex, comp);
+    }
+
+    void appendComponent(int track, Component comp) {
         __trackInfo[track].insertComponent(comp);
     }
 
@@ -384,6 +398,21 @@ int insertComponent(int index, Component comp) {
     return 0;
 }
 
+## Inserts a new component onto the component chain of the track at the
+## specified index in the chain.
+@function(Renderer)
+int insertComponentAt(int track, int compIndex, Component comp) {
+    self.insertComponent(track, compIndex, comp);
+    return 0;
+}
+
+## Append a new component onto the end of the component chain of the track.
+@function(Renderer)
+int appendComponent(int index, Component comp) {
+    self.appendComponent(index, comp);
+    return 0;
+}
+
 ## Deletes a component from the component chain of a the track.
 @function(Renderer)
 int deleteComponent(int index, Component comp) {
@@ -427,6 +456,8 @@ void defineRendererFuncs(EvalContext ctx) {
     ctx.define('insertEffect', insertEffect(renderer));
     ctx.define('makePluginInst', makePluginInst(renderer));
     ctx.define('insertComponent', insertComponent(renderer));
+    ctx.define('insertComponentAt', insertComponentAt(renderer));
+    ctx.define('appendComponent', appendComponent(renderer));
     ctx.define('deleteComponent', deleteComponent(renderer));
     ctx.define('masterVol', masterVol(renderer));
     ctx.define('addMasterComponent', addMasterComponent(renderer));
