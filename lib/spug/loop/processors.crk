@@ -13,6 +13,16 @@ alias BufferVector = Array[AudioBuffer];
 ## Maximum number of frames per buffer for all components globally.
 int bufferFrameCount = 4096;
 
+
+## Returns a buffer vector consisting of numBuffers buffers of length
+## bufferFrameCount.
+BufferVector makeBufferVector(int numBuffers) {
+    result := BufferVector(numBuffers);
+    for (int i = 0; i < numBuffers; ++i)
+        result.append(AudioBuffer(bufferFrameCount, 0));
+    return result;
+}
+
 ## Components share audio buffers.
 ##
 ## The "shape" of a BufferVector is the size of its matrix, for example 2
@@ -44,11 +54,7 @@ int bufferFrameCount = 4096;
     ## correct shape (see above).
     @abstract void setOutputBuffers(BufferVector buffers);
 
-    ## Append another component.
-    @abstract void append(Component other) {
-        # xxx if there's already a "next" component, we'll want to inject this
-        # one before it.
-
+    @final void _setOutputTo(Component other) {
         if (other.getInputChannelCount() == getOutputChannelCount()) {
             setOutputBuffers(other.getInputBuffers());
         } else {
@@ -64,8 +70,31 @@ int bufferFrameCount = 4096;
                 setOutputBuffers(bufs);
             }
         }
+    }
 
+    ## Append another component.
+    @abstract void append(Component other) {
+        # If there's already a "next" component, inject this one before it.
+        if (_next)
+            other.append(_next);
+
+        _setOutputTo(other);
         _next = other;
+    }
+
+    ## Remove the next component from the chain, replacing it with the
+    ## component after it.
+    void removeNext() {
+        if (!_next)
+            return;
+
+        if (_next._next)
+            _setOutputTo(_next._next);
+        else
+            # Replace with a bunch of unused buffers.
+            setOutputBuffers(makeBufferVector(getOutputChannelCount()));
+
+        _next = _next._next;
     }
 
     ## Returns the last component in the chain.
@@ -109,13 +138,4 @@ int bufferFrameCount = 4096;
     void setOutputBuffers(BufferVector buffers) { _outputs = buffers }
     void activate() { _active = true }
     void deactivate() { _active = false }
-}
-
-## Returns a buffer vector consisting of numBuffers buffers of length
-## bufferFrameCount.
-BufferVector makeBufferVector(int numBuffers) {
-    result := BufferVector(numBuffers);
-    for (int i = 0; i < numBuffers; ++i)
-        result.append(AudioBuffer(bufferFrameCount, 0));
-    return result;
 }

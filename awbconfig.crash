@@ -367,7 +367,35 @@ def editArrangement {parent onTerminate track index} {
     give $arranger
 }
 
-var audioPlugins [array]
+# Audio plugin for displaying the component list.
+def listComponents {parent onTerminate track index} {
+    var result [List $parent -1]
+    var components [array]
+    project components $index | each comp {
+        result add [
+            format \
+                [comp id] \
+                [if {comp isPluginInst} {format ' ' [comp name]} else {give ''}]
+        ]
+        components append $comp
+    }
+
+    result bind $KEY_F3 {
+        onTerminate
+        give handled
+    }
+
+    result bind $KEY_DEL {
+        project deleteComponent $index [components get [result getSelection]]
+        onTerminate
+        give handled
+    }
+
+    result setFocus [+ 1]
+    give $result
+}
+
+var audioPlugins [array [Plugin 'Components' $listComponents]]
 var midiPlugins [array [Plugin 'Edit in Tracker' $editInTracker]]
 var arrangementPlugins [array [Plugin 'Edit' $editArrangement]]
 

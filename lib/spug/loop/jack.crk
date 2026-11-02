@@ -415,6 +415,27 @@ class MultiChannelVolume : SimpleComponent {
         headComponent = component;
     }
 
+    ## Removes the component from the chain.
+    @final void deleteComponent(Component component) {
+        # There should always be a head component (at minimum, the mixer) but
+        # just to be safe.
+        if (!headComponent)
+            return;
+
+        if (component is headComponent) {
+            headComponent = component.next;
+        } else {
+            last := headComponent;
+            while (last.next) {
+                if (last.next is component) {
+                    last.removeNext();
+                    break;
+                }
+                last = last.next;
+            }
+        }
+    }
+
     ## Enable the adapter, causing it to play audio.
     @final void enable() {
         if (!__enabled) {

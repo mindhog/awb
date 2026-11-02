@@ -109,6 +109,9 @@ class Renderer {
         void insertComponent(Component comp) {
             adapter.insertComponent(comp);
         }
+        void deleteComponent(Component comp) {
+            adapter.deleteComponent(comp);
+        }
 
         @abstract void addWave(uint pos, Wave wave);
     }
@@ -172,6 +175,10 @@ class Renderer {
 
     void insertComponent(int track, Component comp) {
         __trackInfo[track].insertComponent(comp);
+    }
+
+    void deleteComponent(int track, Component comp) {
+        __trackInfo[track].deleteComponent(comp);
     }
 
     void openOutput(Path file) {
@@ -377,6 +384,13 @@ int insertComponent(int index, Component comp) {
     return 0;
 }
 
+## Deletes a component from the component chain of a the track.
+@function(Renderer)
+int deleteComponent(int index, Component comp) {
+    self.deleteComponent(index, comp);
+    return 0;
+}
+
 ## Adds a new component to the master channel component chain.
 @function(Renderer)
 int addMasterComponent(Component comp) {
@@ -413,6 +427,7 @@ void defineRendererFuncs(EvalContext ctx) {
     ctx.define('insertEffect', insertEffect(renderer));
     ctx.define('makePluginInst', makePluginInst(renderer));
     ctx.define('insertComponent', insertComponent(renderer));
+    ctx.define('deleteComponent', deleteComponent(renderer));
     ctx.define('masterVol', masterVol(renderer));
     ctx.define('addMasterComponent', addMasterComponent(renderer));
     ctx.define('close', close(renderer));
