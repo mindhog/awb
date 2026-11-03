@@ -367,6 +367,38 @@ def editArrangement {parent onTerminate track index} {
     give $arranger
 }
 
+## "onSelection" should be a function accespting the plugin name.  It will be
+## given the empty string if selection is aborted.
+def selectPlugin {parent onSelection} {
+    var list [List $parent -1]
+    var pluginNames [array]
+    var restore [parent getParcel]
+    project plugins | each plugin {
+        var name [plugin name]
+        list add $name
+        pluginNames append $name
+    }
+
+    def terminate {pluginName} {
+        parent setParcel $restore
+        #restore setFocus [+ 1]
+        onSelection $pluginName
+    }
+
+    list bind $KEY_ENTER {
+        terminate [pluginNames get [list getSelection]]
+        give handled
+    }
+
+    list bind $KEY_F3 {
+        terminate ''
+        give handled
+    }
+
+    parent setParcel $list
+    list setFocus [+ 1]
+}
+
 # Audio plugin for displaying the component list.
 def listComponents {parent onTerminate track index} {
     var result [List $parent -1]
@@ -388,6 +420,21 @@ def listComponents {parent onTerminate track index} {
     result bind $KEY_DEL {
         project deleteComponent $index [components get [result getSelection]]
         onTerminate
+        give handled
+    }
+
+    result bind $KEY_INS {
+        def addSelection {pluginName} {
+            if {give $pluginName} {
+                var plugin [project makePluginInst 'xxx' $pluginName]
+                project insertComponentAt $index [result getSelection] $plugin
+                onTerminate
+            } else {
+                # Restore focus to the list.
+                result setFocus [+ 1]
+            }
+        }
+        selectPlugin $parent $addSelection
         give handled
     }
 

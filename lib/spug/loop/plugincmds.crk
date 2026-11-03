@@ -4,9 +4,10 @@ import crack.cont.array Array;
 import crash.collections wrapIterator, Iter;
 import crash.crash Builtin, EvalContext, Obj, ObjOf, ParmInfo;
 import crash.types BoolObj, FloatObj, IntObj;
-import .plugins Plugin, PluginInstance, Port;
+import .plugins Plugin, PluginInstance, PluginLibrary, Port;
 import .processors Component;
 
+@import crack.ann cvars;
 @import crash.ann function;
 
 @function(Port)
@@ -117,4 +118,39 @@ Obj makeComponentObj(Component component) {
     obj.define('isPluginInst', Component_false(component));
     obj.define('id', Component_id(component));
     return obj;
+}
+
+ObjOf[Plugin] makePluginObj(Plugin plugin) {
+    obj := ObjOf[Plugin](plugin);
+
+    @function(Plugin) String getName() {
+        return self.getName();
+    }
+
+    @function(Plugin) String getURI() {
+        return self.getURI();
+    }
+
+    obj.define('name', getName(plugin));
+    obj.define('uri', getURI(plugin));
+    return obj
+}
+
+alias PluginLibraryIter = PluginLibrary.Iter;
+
+class PluginIter : Iter {
+    @cvars {
+        PluginLibraryIter __rep;
+    }
+
+    Object elem() { return makePluginObj(__rep.elem()) }
+    bool next() {
+        __rep.next();
+        return __rep;
+    }
+    bool isTrue() { return __rep }
+}
+
+Obj makePluginIter(PluginLibrary.Iter rep) {
+    return wrapIterator(PluginIter(rep));
 }

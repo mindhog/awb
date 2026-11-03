@@ -16,7 +16,7 @@ import spug.loop.jack Mixer, NullAdapter, MultiChannelVolume, WaveManager,
     WaveModel, PCMTrackAdapter;
 import .engine AWBEngine;
 import .plugins PluginInstance, PluginLibrary;
-import .plugincmds makeComponentObj, makeEffectObj;
+import .plugincmds makeComponentObj, makeEffectObj, makePluginIter;
 import .processors Component;
 
 @import crack.ann cvars, impl;
@@ -497,6 +497,9 @@ class Project {
         return inst;
     }
 
+    ## Return an iterator over the set of all plugins in the library.
+    PluginLibrary.Iter plugins() { return __plugins.iter() }
+
     void __checkForCompId(Component comp) {
         if (!comp.id)
             throw InvalidArgumentError(
@@ -695,6 +698,11 @@ class ComponentIter : Iter {
     return wrapIterator(ComponentIter(self.getHeadComponent(track)));
 }
 
+## Returns an iterator over all of the plugins in the library.
+@function(Project) Obj Project_plugins() {
+    return makePluginIter(self.plugins());
+}
+
 class Project_bindControllerScriptCmd : Builtin {
     @cvars{
         Project proj;
@@ -785,6 +793,7 @@ Obj makeEventRecorderModule(AWBEngine engine) {
         obj.define('appendComponent', Project_appendComponent(proj));
         obj.define('deleteComponent', Project_deleteComponent(proj));
         obj.define('components', Project_components(proj));
+        obj.define('plugins', Project_plugins(proj));
         obj.define('bindControllerScript',
                    Project_bindControllerScriptCmd(proj)
                    );
