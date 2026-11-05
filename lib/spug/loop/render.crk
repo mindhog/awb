@@ -113,7 +113,7 @@ class Renderer {
             adapter.insertComponent(index, comp);
         }
         void appendComponent(Component comp) {
-            adapter.appendComponent(index, comp);
+            adapter.appendComponent(comp);
         }
         void deleteComponent(Component comp) {
             adapter.deleteComponent(comp);

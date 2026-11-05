@@ -618,6 +618,31 @@ if (argv[1] == 'legacy_mix') {
             \$proj writeLog [format 'mark ' \$pos '\\n']
         }]
         `;
+} else if (argv[1] == 'first_nonsilent') {
+    src := makePath(argv[2]).reader();
+    wave := readWave(src);
+    buf := ManagedWaveBuffer(4096);
+    int pos;
+    bool done;
+    while (wave.read(src, buf)) {
+        for (int i; i < buf.size; ++i) {
+            # Exclude 0 and -1, for some reason the Tascam produces
+            # occassional -1 samples when generating initial silence.
+            if (buf[i] && buf[i] != -1) {
+                pos += i;
+                done = true;
+                break;
+            }
+        }
+        if (done)
+            break;
+        pos += buf.size;
+    }
+
+    if (pos / wave.channels <= wave.frameCount)
+        cout `First nonsilent frame is $(pos / wave.channels)\n`;
+    else
+        cout `No non-silent frames found.\n`;
 } else {
     cerr I`Usage:
            $(argv[0]) mix <scriptfile>
@@ -625,5 +650,7 @@ if (argv[1] == 'legacy_mix') {
            $(argv[0]) scan <scriptfile>
               Scan the script, emitting a set of commands to set AWB to the
               state at the end of the script.
+           $(argv[0]) first_nonsilent <wavefile>
+              Show the index of the first non-silent frame in the wav file.
            `;
 }
