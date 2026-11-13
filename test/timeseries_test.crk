@@ -1,0 +1,28 @@
+import crack.cont.array Array;
+import crack.io cerr;
+import spug.loop.timeseries DataPoint, TimeSeries;
+
+@import crack.ann assert;
+
+src := Array[DataPoint]![
+    DataPoint(100, 0.25),
+    DataPoint(200, 0.5),
+    DataPoint(300, 1),
+    DataPoint(400, 2),
+];
+
+ts := TimeSeries(src);
+
+for (iter :on src) {
+    @assert(iter.elem().time == ts[iter.index].time);
+    @assert(iter.elem().val == ts[iter.index].val);
+}
+
+@assert(ts.count() == src.count());
+dp := DataPoint(ts[0]);
+@assert(dp.time == 100);
+@assert(dp.val == 0.25);
+
+cerr `ok\n`;
+
+

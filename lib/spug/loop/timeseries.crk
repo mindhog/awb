@@ -1,0 +1,57 @@
+
+import crack.cont.array Array;
+import crack.lang FreeBase;
+
+@import crack.ann assert;
+
+## RawDataPoint is the unsafe base class of DataPoint, allowing very
+## efficient access to a data point in a timeseries.
+class RawDataPoint : FreeBase {
+    uint32 __time;  # Time in audio frames.
+    float32 __val;  # Value of the data point at time.
+
+    oper init(uint32 time, float32 val) : __time = time, __val = val {}
+
+    @final uint32 oper .time() { return __time }
+    @final float32 oper .val() { return __val }
+}
+
+## A DataPoint is a single time/value pair.
+class DataPoint : Object, RawDataPoint {
+    oper init(uint32 time, float32 val) : RawDataPoint(time, val) {}
+    oper init(RawDataPoint dp) : RawDataPoint(dp.time, dp.val) {}
+}
+
+## TimeSeries is an immutable array of time/value pairs ordered by the time.
+## It is intended to be extremely efficient and compromises some degree of
+## safety towards this goal.
+class TimeSeries {
+    uint __size;
+    array[uint32] __data;
+
+    oper init(Array[DataPoint] data) :
+        __size = data.count(),
+        __data(data.count()) {
+
+        uint32 lastTime;
+        for (iter :on data) {
+            dp := iter.elem();
+            @assert(dp.time >= lastTime);
+            __data[iter.index * 2] = lastTime = dp.time;
+            array[float32](__data)[iter.index * 2 + 1] = dp.val;
+        }
+    }
+
+    ## Returns the data point at the given index.
+    ##
+    ## Note that this returns an unmanaged object.  It MUST NOT be used
+    ## outside of the lifetime of the TimeSeries.
+    RawDataPoint oper[](int i) {
+        @assert(i < __size);
+        return RawDataPoint.unsafeCast(__data + i * 2);
+    }
+
+    uint count() {
+        return __size;
+    }
+}
