@@ -18,6 +18,7 @@ import .engine AWBEngine;
 import .plugins PluginInstance, PluginLibrary;
 import .plugincmds makeComponentObj, makeEffectObj, makePluginIter;
 import .processors Component;
+import .timeseries DataPoint;
 
 @import crack.ann cvars, impl;
 @import crash.ann function;
@@ -28,6 +29,46 @@ alias EventProcessor = Functor2[void, Event, EventContext];
     @abstract float oper .value=(float val);
 
     @abstract float convertControllerValue(int val);
+
+    @abstract void formatLogCommand(Formatter out, float time);
+}
+
+## This class tracks all of the automation series for the project.
+class AutomationRecorder {
+    TreeMap[ControllerProcessor, Array[DataPoint]] __automations = {};
+    uint32 __lastTime;  # Time of the last event recorded in the log.
+
+    @cvars {
+        Formatter out;
+    }
+
+    void insert(uint32 time,
+                ControllerProcessor processor,
+                float value) {
+        # emit all of the automation since __lastTime
+        lastForward := __lastTime;
+        for (entry :in __automations) {
+            for (dp :in entry.val) {
+                # TODO: only care about the last controller event for a given
+                # time position
+                if (dp.time > time) {
+                    break;
+                } else if (dp.time > __lastTime) {
+                    if (dp.time != lastForward) {
+                        out I`forward $(dp.time)\n`;
+                        lastForward = dp.time;
+                    }
+                    entry.key.formatLogCommand(out, dp.val);
+                }
+            }
+        }
+
+        # Emit the new event.
+        if (time != lastForward)
+            out I`forward $(time)\n`;
+        processor.formatLogCommand(out, value);
+        __lastTime = time;
+    }
 }
 
 ## Direct controller processor sets its value directly from the adjusted value
@@ -35,37 +76,38 @@ alias EventProcessor = Functor2[void, Event, EventContext];
 @abstract class DirectControllerProcessor : ControllerProcessor {
     @cvars {
         WaveManager waveMan;
-        Formatter out;
+        AutomationRecorder autoRec;
     }
 
     void oper call(Event event, EventContext ctx) {
-        # TODO: only want to see the last of these for a given time position
-        out I`forward $(waveMan.tell())\n`;
-        value = convertControllerValue(ControlChange.cast(event).value);
+        value = val := convertControllerValue(ControlChange.cast(event).value);
+        autoRec.insert(uint32(waveMan.tell()), this, val);
     }
 }
 
 class Panner : DirectControllerProcessor {
     PCMTrackAdapter adapter;
-    WaveManager waveMan;
     int track;
     oper init(PCMTrackAdapter adapter, WaveManager waveMan,
-              Formatter out,
+              AutomationRecorder autoRec,
               int track
               ) :
-        DirectControllerProcessor(waveMan, out),
+        DirectControllerProcessor(waveMan, autoRec),
         adapter = adapter,
         track = track {
     }
 
     float oper .value=(float pan) {
         adapter.setPan(pan);
-        out I`pan $track $pan\n`;
         return pan;
     }
 
     float convertControllerValue(int val) {
         return float(val) / 64.0 - 1.0;
+    }
+
+    void formatLogCommand(Formatter out, float value) {
+        out `pan $track $value\n`;
     }
 }
 
@@ -73,22 +115,25 @@ class VolumeControl : DirectControllerProcessor {
     PCMTrackAdapter adapter;
     int track;
     oper init(PCMTrackAdapter adapter, WaveManager waveMan,
-              Formatter out,
+              AutomationRecorder autoRec,
               int track
               ) :
-        DirectControllerProcessor(waveMan, out),
+        DirectControllerProcessor(waveMan, autoRec),
         adapter = adapter,
         track = track {
     }
 
     float oper .value=(float vol) {
         adapter.mixer.volume = vol;
-        out `volume $track $(adapter.mixer.volume)\n`;
         return vol;
     }
 
     float convertControllerValue(int val) {
         return float(val) / 128.0;
+    }
+
+    void formatLogCommand(Formatter out, float val) {
+        out `volume $track $val\n`;
     }
 }
 
@@ -96,19 +141,22 @@ class MasterVolumeControl : DirectControllerProcessor {
     MultiChannelVolume __volumeComponent;
 
     oper init(MultiChannelVolume volumeComponent, WaveManager waveMan,
-              Formatter out) :
-        DirectControllerProcessor(waveMan, out),
+              AutomationRecorder autoRec) :
+        DirectControllerProcessor(waveMan, autoRec),
         __volumeComponent = volumeComponent {
     }
 
     float oper .value=(float vol) {
         __volumeComponent.volume = vol;
-        out `masterVol $vol\n`;
         return vol;
     }
 
     float convertControllerValue(int val) {
         return float(val) / 127.0;
+    }
+
+    void formatLogCommand(Formatter out, float val) {
+        out `masterVol $val\n`;
     }
 }
 
@@ -247,6 +295,8 @@ class SmartController : ControllerProcessor {
 #        __notifySubscribers();
 #        __lastController = cur;
     }
+
+    void formatLogCommand(Formatter out, float val) {}
 }
 
 ## A representation of a project, which is a base directory containing a bunch
@@ -270,15 +320,21 @@ class Project {
     ## Master volume control.
     MultiChannelVolume __volumeComponent;
 
+    AutomationRecorder __autoRec;
+
     class Channel {
+        Array[DataPoint] volAuto;
+
         @cvars {
             PCMTrackAdapter __adapter;
             ControllerProcessor __vol;
             ControllerProcessor __pan;
         }
 
-        void setVol(float volume) {
+        void setVol(uint32 pos, float volume) {
             __vol.value = volume;
+            if (volAuto)
+                volAuto.append(DataPoint(pos, float32(volume)));
         }
 
         float oper .volume() { return __adapter.mixer.volume }
@@ -328,6 +384,8 @@ class Project {
         # a crash context that nerfs most of the commands except for the
         # "load" commands.
         out = StandardFormatter((this.dir/'logfile.crash').writer());
+
+        __autoRec = AutomationRecorder(out);
     }
 
     void __addChannel(PCMTrackAdapter adapter, int volumeController,
@@ -336,9 +394,9 @@ class Project {
         # TODO: Make it configurable so we wrap these in
         # SmartControllerProcessor if desired.  Also, make
         # SmartControllerProcessor not suck.  Or just get rid of it.
-        pan := Panner(adapter, engine.getWaveManager(), out, __trackIndex );
+        pan := Panner(adapter, engine.getWaveManager(), __autoRec, __trackIndex);
         engine.addEventProcessor(panController, pan);
-        vol := VolumeControl(adapter, engine.getWaveManager(), out,
+        vol := VolumeControl(adapter, engine.getWaveManager(), __autoRec,
                              __trackIndex
                              );
         engine.addEventProcessor(volumeController, vol);
@@ -438,7 +496,7 @@ class Project {
 
     ## Set the volume for the channel at the index.
     void setVol(int index, float volume) {
-        __channels[index].setVol(volume);
+        __channels[index].setVol(uint32(engine.getWaveManager().tell()), volume);
     }
 
     ## Return the current volume for the channel at the index.
@@ -559,7 +617,7 @@ class Project {
         engine.addEventProcessor(controller,
                                  MasterVolumeControl(__getVolumeComponent(),
                                                      engine.getWaveManager(),
-                                                     out
+                                                     __autoRec,
                                                      )
                                  );
     }
