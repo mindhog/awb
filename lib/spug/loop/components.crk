@@ -34,7 +34,7 @@ class LogCompressor : SimpleComponent {
         max = max {
     }
 
-    void run(int numFrames) {
+    void run(uint32 startPos, int numFrames) {
         channels := min(getInputChannelCount(), getOutputChannelCount());
         range := top - knee;
         import crack.io cerr;
@@ -58,7 +58,7 @@ class LogCompressor : SimpleComponent {
         }
 
         if (_next)
-            _next.run(numFrames);
+            _next.run(startPos, numFrames);
     }
 }
 

@@ -269,10 +269,10 @@ class PluginInstance @impl Component {
         return __ports[__controlsByName[name]];
     }
 
-    void run(int numFrames) {
+    void run(uint32 startPos, int numFrames) {
         __rep.run(uint32(numFrames));
         if (_next)
-            _next.run(numFrames);
+            _next.run(startPos, numFrames);
     }
 
     void activate() {

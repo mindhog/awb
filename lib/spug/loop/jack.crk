@@ -17,9 +17,10 @@ import crack.time Time;
 
 import .sysextra jack_disconnect;
 import .processors bufferFrameCount, AudioBuffer, BufferVector, Component,
-    SimpleComponent;
+    SimpleComponent, INSTANTANEOUS;
+import .timeseries TimeSeries;
 
-@import crack.ann assert, cvars, impl, implements;
+@import crack.ann assert, cvars, impl, implements, nullable;
 
 @export_symbols JACK_TRANSPORT_ROLLING;
 
@@ -230,6 +231,9 @@ class Mixer @impl Component {
     ## left) to +1 (totally right).
     Array[float] pan;
 
+    ## If present, this is the volume automation time series.
+    @nullable TimeSeries volAuto;
+
     oper init(int numTracks) : buffers(numTracks), pan(numTracks, 0) {
         for (int i = 0; i < numTracks; ++i)
             buffers.append(AudioBuffer(bufferFrameCount, 0));
@@ -263,12 +267,26 @@ class Mixer @impl Component {
         rbuf = jack.rbuf;
     }
 
-    void run(int frameCount) {
+    void run(uint32 startPos, int frameCount) {
         if (!__active)
             return;
 
+        # Set up automation if appropriate.
+        uint vai, vaCount;
+        if (startPos != INSTANTANEOUS) {
+            if (volAuto) {
+                vai = volAuto.after(startPos);
+                vaCount = volAuto.count();
+            }
+        }
+
         numTracks := buffers.count();
         for (int i; i < frameCount; ++i) {
+
+            # Adjust volume given automation.
+            while (vai < vaCount && startPos + i >= volAuto[vai].time)
+                volume = volAuto[vai++].val;
+
             for (int j; j < numTracks; ++j) {
                 sample := buffers[j][i];
                 if (pan[j] > 1.0 || pan[j] < -1.0)
@@ -280,7 +298,7 @@ class Mixer @impl Component {
             }
         }
         if (_next)
-            _next.run(frameCount);
+            _next.run(startPos, frameCount);
     }
 
     void activate() {
@@ -308,7 +326,7 @@ class MultiChannelVolume : SimpleComponent {
         volume = volume {
     }
 
-    void run(int frameCount) {
+    void run(uint32 startPos, int frameCount) {
         channels := min(getInputChannelCount(), getOutputChannelCount());
         for (int i; i < channels; ++i) {
             for (int j; j < frameCount; ++j) {
@@ -316,7 +334,7 @@ class MultiChannelVolume : SimpleComponent {
             }
         }
         if (_next)
-            _next.run(frameCount);
+            _next.run(startPos, frameCount);
     }
 }
 
@@ -357,12 +375,18 @@ class MultiChannelVolume : SimpleComponent {
     @abstract void process(BufferVector bufs, uint32 frameCount);
     @abstract void _forward(uint frames);
 
+    ## Returns current "play position" (the number of frames since the wave
+    ## file origin).  This is always aligned to the beginning of a jack
+    ## buffer, but it should otherwise be fairly accurate WRT what is
+    ## currently being played.
+    @abstract intz getPos();
+
     void oper call(JackWrapper wrapper) {
         if (__enabled) {
             input := headComponent.getInputBuffers();
             process(input, wrapper.frameCount);
             mixer.setOutputBuffers(wrapper);
-            headComponent.run(wrapper.frameCount);
+            headComponent.run(uint32(getPos()), wrapper.frameCount);
         }
 
         _forward(wrapper.frameCount);
@@ -402,12 +426,6 @@ class MultiChannelVolume : SimpleComponent {
     }
 
     @final float getPan() { return __pan }
-
-    ## Returns current "play position" (the number of frames since the wave
-    ## file origin).  This is always aligned to the beginning of a jack
-    ## buffer, but it should otherwise be fairly accurate WRT what is
-    ## currently being played.
-    @abstract intz getPos();
 
     ## Adds a new component to the head of the component chain.
     @final void insertComponent(Component component) {
@@ -1482,7 +1500,7 @@ class ComponentProcessor @impl Functor1[void, JackWrapper] {
 
         __copy(jack.lbuf, bufs[0].data(), jack.frameCount);
         __copy(jack.rbuf, bufs[1].data(), jack.frameCount);
-        __comp.run(jack.frameCount);
+        __comp.run(INSTANTANEOUS, jack.frameCount);
         __copy(__outputs[0].data(), jack.lbuf, jack.frameCount);
         __copy(__outputs[1].data(), jack.rbuf, jack.frameCount);
     }

@@ -1,0 +1,64 @@
+import crack.cont.array Array;
+import crack.io cerr, FStr;
+import crack.lang AssertionError;
+import spug.loop.jack Mixer;
+import spug.loop.processors makeBufferVector, BufferVector;
+import spug.loop.timeseries DataPoint, TimeSeries;
+
+@import crack.ann assert;
+
+void clearBuffers(BufferVector bufs) {
+    for (int ch; ch < bufs.count(); ++ch) {
+        buf := bufs[ch];
+        for (int i; i < buf.count(); ++i)
+            buf[i] = 0;
+    }
+}
+
+# Create a 1 track mixer.  Test 4 buffers of 4 frames each.
+mixer := Mixer(1);
+mixer.volAuto = TimeSeries(Array[DataPoint]![
+    # Note: expected buffer contents per channel will each be half of the
+    # total values.
+    DataPoint(0, 2),  # First buffer: 2, 2, 2, 3
+    DataPoint(3, 3),
+    DataPoint(5, 4),  # Second buffer: 3, 4, 4, 4 third: 4, 4, 4, 4
+    DataPoint(10, 5), # Final buffer: 4, 4, 5, 5
+]);
+
+outputs := makeBufferVector(2);
+mixer.setOutputBuffers(outputs);
+inbuf := mixer.getInputBuffers()[0];
+for (int i; i < 4; ++i)
+    inbuf[i] = 1;
+
+void checkBuffers(Array[float] samples) {
+    for (int i = 0; i < 2; ++i) {
+        if (outputs[i].subarray(0, 4) != samples)
+            throw AssertionError(
+                FStr() `channel $i: expected $samples, got $(
+                        outputs[i].subarray(0, 4))`
+            );
+    }
+}
+
+mixer.run(0, 4);
+checkBuffers(Array[float]![1, 1, 1, 1.5]);
+
+clearBuffers(outputs);
+mixer.run(4, 4);
+checkBuffers(Array[float]![1.5, 2, 2, 2]);
+
+clearBuffers(outputs);
+mixer.run(8, 4);
+checkBuffers(Array[float]![2, 2, 2.5, 2.5]);
+
+# One more just to verify that this works (i.e. doesn't change the volume)
+# past the end of the timeseries.
+mixer.volume = 1;
+clearBuffers(outputs);
+mixer.run(12, 4);
+checkBuffers(Array[float]![0.5, 0.5, 0.5, 0.5]);
+
+cerr `ok\n`;
+

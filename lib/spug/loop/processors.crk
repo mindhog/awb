@@ -13,6 +13,9 @@ alias BufferVector = Array[AudioBuffer];
 ## Maximum number of frames per buffer for all components globally.
 int bufferFrameCount = 4096;
 
+## Used to indicate that a frame is not tied to any recorded point in time
+## (see the Component.run() method) and that automation should not be applied.
+const uint32 INSTANTANEOUS = 0xFFFFFFFF;
 
 ## Returns a buffer vector consisting of numBuffers buffers of length
 ## bufferFrameCount.
@@ -108,7 +111,17 @@ BufferVector makeBufferVector(int numBuffers) {
     ## Returns the next component in the chain, null for the last.
     Component oper .next() { return _next }
 
-    @abstract void run(int numFrames);
+    ## Runs the component, processing numFrames of input and writing to the
+    ## component's output buffers.
+    ##
+    ## This ultimately should call run on the "next" component, effectively
+    ## traversing the entire component graph.
+    ##
+    ## 'startFrame' is the starting frame number for purposes of applying any
+    ## automation.  A value of INSTANTANEOUS indicates that automation should
+    ## be ignored and that the existing parameters of the component should be
+    ## preserved.
+    @abstract void run(uint32 startFrame, int numFrames);
 
     ## Activate the component.
     @abstract void activate();
