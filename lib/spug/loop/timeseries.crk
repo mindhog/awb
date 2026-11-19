@@ -1,6 +1,7 @@
 
 import crack.cont.array Array;
 import crack.lang FreeBase;
+import crack.runtime free;
 
 @import crack.ann assert;
 
@@ -31,7 +32,7 @@ class TimeSeries {
 
     oper init(Array[DataPoint] data) :
         __size = data.count(),
-        __data(data.count()) {
+        __data(data.count() * 2) {
 
         uint32 lastTime;
         for (iter :on data) {
@@ -42,16 +43,37 @@ class TimeSeries {
         }
     }
 
+    oper del() {
+        free(__data);
+    }
+
     ## Returns the data point at the given index.
     ##
     ## Note that this returns an unmanaged object.  It MUST NOT be used
     ## outside of the lifetime of the TimeSeries.
-    RawDataPoint oper[](int i) {
+    @final RawDataPoint oper[](int i) {
         @assert(i < __size);
         return RawDataPoint.unsafeCast(__data + i * 2);
     }
 
-    uint count() {
+    @final uint count() {
         return __size;
+    }
+
+    @final uint __bsearch(uint start, uint end, uint32 t) {
+        if (end - start <= 1)
+            return t <= __data[start * 2] ? start : end;
+
+        mid := start + (end - start) / 2;
+        cur := __data[mid * 2];
+        if (t <= cur)
+            return __bsearch(start, mid, t);
+        else
+            return __bsearch(mid, end, t);
+    }
+
+    ## Returns the index of the first datapoint at or after time 't'.
+    @final uint after(uint32 t) {
+        return __bsearch(0, __size, t);
     }
 }

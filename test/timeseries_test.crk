@@ -23,6 +23,20 @@ dp := DataPoint(ts[0]);
 @assert(dp.time == 100);
 @assert(dp.val == 0.25);
 
+@assert(ts.after(50) == 0);
+@assert(ts.after(100) == 0);
+@assert(ts.after(401) == 4);
+
+# Make sure we get the earliest index for the timestamp.
+ts = TimeSeries(Array[DataPoint]![
+    DataPoint(100, 0.25),
+    DataPoint(200, 0.5),
+    DataPoint(200, 1),
+    DataPoint(200, 1.5),
+    DataPoint(300, 2),
+]);
+@assert(ts.after(200) == 1);
+
 cerr `ok\n`;
 
 
