@@ -18,7 +18,7 @@ import .engine AWBEngine;
 import .plugins PluginInstance, PluginLibrary;
 import .plugincmds makeComponentObj, makeEffectObj, makePluginIter;
 import .processors Component;
-import .timeseries DataPoint;
+import .timeseries DataPoint, TimeSeries;
 
 @import crack.ann cvars, impl;
 @import crash.ann function;
@@ -31,6 +31,8 @@ alias EventProcessor = Functor2[void, Event, EventContext];
     @abstract float convertControllerValue(int val);
 
     @abstract void formatLogCommand(Formatter out, float time);
+
+    @abstract void storeAutomation(TimeSeries automation);
 }
 
 ## This class tracks all of the automation series for the project.
@@ -47,6 +49,7 @@ class AutomationRecorder {
                 float value) {
         # emit all of the automation since __lastTime
         lastForward := __lastTime;
+        Array[DataPoint] ts;
         for (entry :in __automations) {
             for (dp :in entry.val) {
                 # TODO: only care about the last controller event for a given
@@ -61,13 +64,44 @@ class AutomationRecorder {
                     entry.key.formatLogCommand(out, dp.val);
                 }
             }
+
+            # If this is the entry for the processor, hold on to it.
+            if (entry.key is processor)
+                ts = entry.val;
         }
 
         # Emit the new event.
         if (time != lastForward)
             out I`forward $(time)\n`;
         processor.formatLogCommand(out, value);
+
+        # If we're currently recording automation on this processor, store the
+        # new datapoint.
+        if (ts !is null)
+            # TODO: Should at least do a binary insert on this, though it's
+            # not clear how automation overwriting should work at this point.
+            ts.append(DataPoint(time, float32(value)));
+
         __lastTime = time;
+    }
+
+    ## Create automation for the processor, clearing any existing automation.
+    void createAutomation(ControllerProcessor processor) {
+        __automations[processor] = Array[DataPoint]();
+    }
+
+    ## Clear automation for the processor.
+    void clearAutomation(ControllerProcessor processor) {
+        __automations.delete(processor);
+    }
+
+    ## Store automation for the processor in the low-level controller.
+    ##
+    ## If there is no automation in the recorder for the processor, clears
+    ## the automation for the processor.
+    void storeAutomation(ControllerProcessor processor) {
+        ts := __automations.get(processor);
+        processor.storeAutomation(ts ? TimeSeries(ts) : null);
     }
 }
 
@@ -109,6 +143,10 @@ class Panner : DirectControllerProcessor {
     void formatLogCommand(Formatter out, float value) {
         out `pan $track $value\n`;
     }
+
+    void storeAutomation(TimeSeries automation) {
+        # Implement me.
+    }
 }
 
 class VolumeControl : DirectControllerProcessor {
@@ -135,6 +173,10 @@ class VolumeControl : DirectControllerProcessor {
     void formatLogCommand(Formatter out, float val) {
         out `volume $track $val\n`;
     }
+
+    void storeAutomation(TimeSeries automation) {
+        adapter.mixer.volAuto = automation;
+    }
 }
 
 class MasterVolumeControl : DirectControllerProcessor {
@@ -157,6 +199,10 @@ class MasterVolumeControl : DirectControllerProcessor {
 
     void formatLogCommand(Formatter out, float val) {
         out `masterVol $val\n`;
+    }
+
+    void storeAutomation(TimeSeries automation) {
+        # Implement me.
     }
 }
 
@@ -296,7 +342,11 @@ class SmartController : ControllerProcessor {
 #        __lastController = cur;
     }
 
+    # We don't log these.
     void formatLogCommand(Formatter out, float val) {}
+
+    # And we don't store automation.
+    void storeAutomation(TimeSeries automation) {}
 }
 
 ## A representation of a project, which is a base directory containing a bunch
@@ -327,7 +377,7 @@ class Project {
 
         @cvars {
             PCMTrackAdapter __adapter;
-            ControllerProcessor __vol;
+            VolumeControl __vol;
             ControllerProcessor __pan;
         }
 
@@ -338,6 +388,7 @@ class Project {
         }
 
         float oper .volume() { return __adapter.mixer.volume }
+        VolumeControl oper .volumeControl() { return __vol }
 
         void setPan(float pan) {
             __pan.value = pan;
@@ -387,6 +438,8 @@ class Project {
 
         __autoRec = AutomationRecorder(out);
     }
+
+    AutomationRecorder oper .autoRec() { return __autoRec }
 
     void __addChannel(PCMTrackAdapter adapter, int volumeController,
                       int panController
@@ -630,6 +683,52 @@ class Project {
         if (comp.id)
             out `addMasterComponent \$$(comp.id)\n`;
     }
+
+    ## Returns the volume controller for the channel.
+    VolumeControl getVolumeControl(int trackIndex) {
+        return __channels[trackIndex].volumeControl;
+    }
+}
+
+## Provides a Crash interface to the automation for a ControllerProcessor.
+class AutomationParameter {
+
+    @cvars {
+        AutomationRecorder __rec;
+        ControllerProcessor __proc;
+    }
+
+    ## Creates a new automation sequence for the parameter.
+    void create() {
+        __rec.createAutomation(__proc);
+    }
+
+    ## Clears all existing automation for the parameter.
+    void clear() {
+        __rec.clearAutomation(__proc);
+    }
+
+    ## Store the automation in objects accessible from the jack thread.
+    void store() {
+        __rec.storeAutomation(__proc);
+    }
+}
+
+#class VolumeAutomationParameter @impl AutomationParameter {
+
+alias AutomationParameterObj = ObjOf[AutomationParameter];
+
+AutomationParameterObj makeAutomationParameterObj(AutomationParameter param) {
+    result := AutomationParameterObj(param);
+
+    @function(AutomationParameter) int _create() { self.create(); return 0 }
+    @function(AutomationParameter) int _clear() { self.clear(); return 0 }
+    @function(AutomationParameter) int _store() { self.store(); return 0 }
+
+    result.define('create', _create(param));
+    result.define('clear', _clear(param));
+    result.define('store', _store(param));
+    return result;
 }
 
 @function(Project) int Project_addTrack(String filename, int panController,
@@ -726,6 +825,20 @@ ObjOf[PluginInstance] Project_makePluginInst(String id, String pluginName) {
 @function(Project) int Project_deleteComponent(int index, Component comp) {
     self.deleteComponent(index, comp);
     return 0;
+}
+
+@function(Project)
+AutomationParameterObj Project_auto(int index, String param) {
+    if (param == 'volume') {
+        return makeAutomationParameterObj(
+            AutomationParameter(self.autoRec, self.getVolumeControl(index))
+        );
+    } else {
+        throw Exception(
+            FStr() I`Unknown channel parameter $param, the only currently \
+                     supported parameter is "volume".`
+        );
+    }
 }
 
 class ComponentIter : Iter {
@@ -850,6 +963,7 @@ Obj makeEventRecorderModule(AWBEngine engine) {
         obj.define('insertComponentAt', Project_insertComponentAt(proj));
         obj.define('appendComponent', Project_appendComponent(proj));
         obj.define('deleteComponent', Project_deleteComponent(proj));
+        obj.define('auto', Project_auto(proj));
         obj.define('components', Project_components(proj));
         obj.define('plugins', Project_plugins(proj));
         obj.define('bindControllerScript',
