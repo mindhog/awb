@@ -1,16 +1,20 @@
 ## The event recorder module.
 
+import crack.ascii parseUInt32, strip;
 import crack.cont.array Array;
 import crack.cont.treemap TreeMap;
 import crack.fs makePath, Path;
 import crack.functor Functor2;
-import crack.io cerr, Formatter, FStr, StandardFormatter;
-import crack.lang Exception, InvalidArgumentError, StaticString;
+import crack.io cerr, Formatter, FStr, Reader, StandardFormatter, Writer;
+import crack.io.readers LineReader;
+import crack.lang CString, Exception, InvalidArgumentError, StaticString;
+import crack.math strtof;
 import crack.midi.event ChannelEvent, ControlChange, Event, Track;
+import crack.strutil split;
 import crash.collections wrapIterator, Iter;
 import crash.crash parseBlockArg, Block, Builtin, EvalContext, Obj, ObjOf,
     ParmInfo;
-import crash.types BoolObj, FloatObj, IntObj;
+import crash.types BoolObj, FloatObj, IntObj, TypeError;
 import spug.loop.model EventContext, OmniTrack;
 import spug.loop.jack Mixer, NullAdapter, MultiChannelVolume, WaveManager,
     WaveModel, PCMTrackAdapter;
@@ -20,7 +24,7 @@ import .plugincmds makeComponentObj, makeEffectObj, makePluginIter;
 import .processors Component;
 import .timeseries DataPoint, TimeSeries;
 
-@import crack.ann cvars, impl;
+@import crack.ann cvars, impl, nullable;
 @import crash.ann function;
 
 alias EventProcessor = Functor2[void, Event, EventContext];
@@ -102,6 +106,17 @@ class AutomationRecorder {
     void storeAutomation(ControllerProcessor processor) {
         ts := __automations.get(processor);
         processor.storeAutomation(ts ? TimeSeries(ts) : null);
+    }
+
+    ## Returns the timeseries for the processor, null if none exists.
+    @nullable Array[DataPoint] getTimeSeries(ControllerProcessor processor) {
+        return __automations.get(processor);
+    }
+
+    ## Set the timeseries for the processor.
+    void setTimeSeries(ControllerProcessor processor,
+                       Array[DataPoint] timeSeries) {
+        __automations[processor] = timeSeries;
     }
 }
 
@@ -347,6 +362,110 @@ class SmartController : ControllerProcessor {
 
     # And we don't store automation.
     void storeAutomation(TimeSeries automation) {}
+}
+
+## Provides a Crash interface to the automation for a ControllerProcessor.
+class AutomationParameter {
+
+    @cvars {
+        AutomationRecorder __rec;
+        ControllerProcessor __proc;
+
+        ## The parameter name (e.g. "volume", same name as was used to obtain
+        ## the parameter).
+        String name;
+    }
+
+    ## Creates a new automation sequence for the parameter.
+    void create() {
+        __rec.createAutomation(__proc);
+    }
+
+    ## Clears all existing automation for the parameter.
+    void clear() {
+        __rec.clearAutomation(__proc);
+    }
+
+    ## Store the automation in objects accessible from the jack thread.
+    void store() {
+        __rec.storeAutomation(__proc);
+    }
+
+    ## Returns true if the parameter has data points.
+    bool hasData() {
+        return __rec.getTimeSeries(__proc);
+    }
+
+    ## Write the time-series to 'out'.
+    void write(Writer out) {
+        ts := __rec.getTimeSeries(__proc);
+        if (ts) {
+            fmt := StandardFormatter(out);
+            for (elem :in ts)
+                fmt `$(elem.time),$(elem.val)\n`;
+        }
+    }
+
+    void read(Reader src) {
+        ts := Array[DataPoint]();
+        for (line :in LineReader(src)) {
+            fields := split(line, b',');
+            time := parseUInt32(strip(fields[0]));
+            val := strtof(CString(strip(fields[1])).buffer);
+            ts.append(DataPoint(time, val));
+        }
+        __rec.setTimeSeries(__proc, ts);
+    }
+}
+
+alias AutomationParameterObj = ObjOf[AutomationParameter];
+
+AutomationParameterObj makeAutomationParameterObj(AutomationParameter param) {
+    result := AutomationParameterObj(param);
+
+    @function(AutomationParameter) int _create() { self.create(); return 0 }
+    @function(AutomationParameter) int _clear() { self.clear(); return 0 }
+    @function(AutomationParameter) int _store() { self.store(); return 0 }
+    @function(AutomationParameter) String name() { return self.name }
+    @function(AutomationParameter) bool hasData() { return self.hasData() }
+    @function(AutomationParameter) int write(Object obj) {
+        Writer writer = Writer.cast(obj, null);
+        if (!writer) {
+            o := ObjOf[Object].cast(obj, null);
+            if (o)
+                writer = Writer.cast(o.inst, null);
+        }
+        if (!writer)
+            throw TypeError(
+                FStr() `Expected Writer parameter, got $(obj.class.name)`
+            );
+        self.write(writer);
+        return 0;
+    }
+
+    @function(AutomationParameter) int read(Object obj) {
+        Reader reader = Reader.cast(obj, null);
+        if (reader is null) {
+            o := ObjOf[Object].cast(obj, null);
+            if (o)
+                reader = Reader.cast(o.inst, null);
+        }
+        if (reader is null)
+            throw TypeError(
+                FStr() `Expected Reader parameter, got $(obj.class.name)`
+            );
+        self.read(reader);
+        return 0;
+    }
+
+    result.define('create', _create(param));
+    result.define('clear', _clear(param));
+    result.define('store', _store(param));
+    result.define('name', name(param));
+    result.define('hasData', hasData(param));
+    result.define('write', write(param));
+    result.define('read', read(param));
+    return result;
 }
 
 ## A representation of a project, which is a base directory containing a bunch
@@ -688,47 +807,18 @@ class Project {
     VolumeControl getVolumeControl(int trackIndex) {
         return __channels[trackIndex].volumeControl;
     }
-}
 
-## Provides a Crash interface to the automation for a ControllerProcessor.
-class AutomationParameter {
-
-    @cvars {
-        AutomationRecorder __rec;
-        ControllerProcessor __proc;
+    ## Returns an iterator over the automation parameters for the track.
+    Array[AutomationParameter].ArrayIter getAutomationParameters(
+        int trackIndex,
+    ) {
+        a := Array[AutomationParameter]![
+            AutomationParameter(__autoRec,
+                                __channels[trackIndex].volumeControl,
+                                'volume'),
+        ];
+        return a.iter();
     }
-
-    ## Creates a new automation sequence for the parameter.
-    void create() {
-        __rec.createAutomation(__proc);
-    }
-
-    ## Clears all existing automation for the parameter.
-    void clear() {
-        __rec.clearAutomation(__proc);
-    }
-
-    ## Store the automation in objects accessible from the jack thread.
-    void store() {
-        __rec.storeAutomation(__proc);
-    }
-}
-
-#class VolumeAutomationParameter @impl AutomationParameter {
-
-alias AutomationParameterObj = ObjOf[AutomationParameter];
-
-AutomationParameterObj makeAutomationParameterObj(AutomationParameter param) {
-    result := AutomationParameterObj(param);
-
-    @function(AutomationParameter) int _create() { self.create(); return 0 }
-    @function(AutomationParameter) int _clear() { self.clear(); return 0 }
-    @function(AutomationParameter) int _store() { self.store(); return 0 }
-
-    result.define('create', _create(param));
-    result.define('clear', _clear(param));
-    result.define('store', _store(param));
-    return result;
 }
 
 @function(Project) int Project_addTrack(String filename, int panController,
@@ -827,11 +917,36 @@ ObjOf[PluginInstance] Project_makePluginInst(String id, String pluginName) {
     return 0;
 }
 
+class AutoIter : Iter {
+    alias APIter = Array[AutomationParameter].ArrayIter;
+    @cvars {
+        APIter __iter;
+    }
+
+    bool next() {
+        return __iter.next();
+    }
+
+    Object elem() {
+        return makeAutomationParameterObj(__iter.elem());
+    }
+
+    bool isTrue() {
+        return __iter;
+    }
+}
+
+@function(Project) Obj Project_getAutomationParameters(int trackIndex) {
+    return wrapIterator(AutoIter(self.getAutomationParameters(trackIndex)));
+}
+
 @function(Project)
 AutomationParameterObj Project_auto(int index, String param) {
     if (param == 'volume') {
         return makeAutomationParameterObj(
-            AutomationParameter(self.autoRec, self.getVolumeControl(index))
+            AutomationParameter(self.autoRec,
+                                self.getVolumeControl(index),
+                                'volume')
         );
     } else {
         throw Exception(
@@ -963,6 +1078,8 @@ Obj makeEventRecorderModule(AWBEngine engine) {
         obj.define('insertComponentAt', Project_insertComponentAt(proj));
         obj.define('appendComponent', Project_appendComponent(proj));
         obj.define('deleteComponent', Project_deleteComponent(proj));
+        obj.define('getAutomationParameters',
+                   Project_getAutomationParameters(proj));
         obj.define('auto', Project_auto(proj));
         obj.define('components', Project_components(proj));
         obj.define('plugins', Project_plugins(proj));
