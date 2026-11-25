@@ -3,10 +3,12 @@
 import crack.audio.wavfile readWave, ManagedWaveBuffer, WaveBuffer, WaveDef;
 import crack.cont.array Array;
 import crack.cont.treemap TreeMap;
+import crack.cont.hashmap HashMap;
 import crack.fs makePath;
-import crack.io cerr, cout, FStr, SeekableReader, SeekableWriter,
+import crack.io cerr, cout, Formatter, FStr, SeekableReader, SeekableWriter,
     StandardFormatter, SEEK_END, SEEK_SET;
-import crack.lang Exception;
+import crack.lang cmp, makeHashVal, Exception;
+import crack.strutil join;
 import crack.sys argv;
 import crash.crash createRootContext, eval, Builtin, EvalContext, Obj, ObjOf,
     ParmInfo;
@@ -15,7 +17,8 @@ import crash.collections collections;
 import spug.loop.jack BYTES_PER_SAMPLE;
 import spug.loop.plugins DummyPlugin, PluginInstance, PluginLibrary;
 import spug.loop.plugincmds makeEffectObj;
-import spug.loop.processors makeBufferVector, BufferVector, Component;
+import spug.loop.processors makeBufferVector, BufferVector, Component,
+    INSTANTANEOUS;
 import spug.loop.render defineRendererFuncs;
 import crash.types FloatObj, IntObj;
 
@@ -157,7 +160,7 @@ class RemixHead {
         # TODO: also deal with 2 -> 1.
 
         # Run the effects chain.
-        track.effects.run(frames);
+        track.effects.run(INSTANTANEOUS, uint32(frames));
 
         # Mix down from the final output buffers.
         for (int i = 0; i < frames; ++i) {
@@ -438,6 +441,30 @@ class PluginScanner : DummyPlugin {
     }
 }
 
+class Param {
+    @cvars {
+        String param;
+        int track;
+    }
+
+    int cmp(Param other) {
+        rc := cmp(param, other.param);
+        if (rc) return rc;
+        return cmp(track, other.track);
+    }
+
+    int cmp(Object other) {
+        if (o := Param.cast(other))
+            return cmp(o);
+        else
+            return Object.cmp(other);
+    }
+
+    uint makeHashVal() {
+        return makeHashVal(param) ^ makeHashVal(track);
+    }
+}
+
 ## Alternate command set and datastructures to support scanning.
 ## Wrapping this up in a class for modularity.
 ##
@@ -448,6 +475,7 @@ class Scan {
     TreeMap[int, float] vols = {};
     TreeMap[int, float] pans = {};
     Array[PluginScanner] plugins = {};
+    HashMap[Param, Formatter] autoFiles = {};
 
     @function(Scan) int forward(int pos) {
         self.pos = pos;
@@ -477,6 +505,8 @@ class Scan {
 
     @function(Scan) int volume(int track, float val) {
         self.vols[track] = val;
+        if (w := self.autoFiles.get(Param('volume', track)))
+            w `$(self.pos),$val\n`;
         return 0;
     }
 
@@ -506,6 +536,16 @@ class Scan {
     }
 
     @function(Scan)
+    int appendComponent(int index, Component comp) {
+        return 0;
+    }
+
+    @function(Scan)
+    int deleteComponent(int index, Component comp) {
+        return 0;
+    }
+
+    @function(Scan)
     int addMasterComponent(Component comp) {
         return 0;
     }
@@ -527,6 +567,13 @@ class Scan {
     }
 
     @function(Scan) int masterVol(float val) {
+        return 0;
+    }
+
+    ## Record the automation for 'track' and 'param' into the file 'filename'.
+    @function(Scan) int recordAuto(String filename, int track, String param) {
+        self.autoFiles[Param(param, track)] =
+            StandardFormatter(makePath(filename).writer());
         return 0;
     }
 
@@ -584,6 +631,8 @@ if (argv[1] == 'legacy_mix') {
     ctx.define('insertEffect', Scan.insertEffect(scan));
     ctx.define('makePluginInst', Scan.makePluginInst(scan));
     ctx.define('insertComponent', Scan.insertComponent(scan));
+    ctx.define('appendComponent', Scan.appendComponent(scan));
+    ctx.define('deleteComponent', Scan.deleteComponent(scan));
     ctx.define('addMasterComponent', Scan.addMasterComponent(scan));
     ctx.define('finish', Scan.finish(scan));
     ctx.define('close', Scan.close(scan));
@@ -594,6 +643,15 @@ if (argv[1] == 'legacy_mix') {
     # Define the "merk" command so we can handle raw output without having to
     # add output filenames first.
     ctx.define('mark', Scan.forward(scan));
+
+    # Special commands to modify the scan.
+    ctx.define('recordAuto', Scan.recordAuto(scan));
+
+    # Evaluate any additional arguments as a command.
+    if (argv.count() > 3) {
+        command := join(argv.subarray(3), b' ');
+        eval(command, ctx);
+    }
 
     eval(makePath(argv[2]).readAll(), ctx);
     scan.dump();
