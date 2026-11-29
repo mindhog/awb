@@ -1,8 +1,6 @@
 # Standard configuration stuff.
-import [collections] array map
+import [collections] array map range
 import [stdlib] cwd exists open
-
-import [collections] map range
 
 # Some bindings for the old UI (pretty much unused).
 
@@ -975,6 +973,16 @@ def writeTrackAttrs {out index} {
     }
 }
 
+var userCrashFiles [map]
+
+def addCrash {filename} {
+    userCrashFiles put $filename true
+}
+
+def removeCrash {filename} {
+    userCrashFiles delete $filename
+}
+
 ## Save the current project.
 def saveProject {} {
     # Export all of the midi tracks to midi files.
@@ -985,7 +993,7 @@ def saveProject {} {
     out write [
         importer [
             format 'makeProject track vol pan gain midiTrack patterns ' \
-                'projectBasename arrangementTrack'
+                'projectBasename arrangementTrack addCrash removeCrash'
         ]
     ]
     out write 'var project [makeProject]\n'
@@ -1031,6 +1039,10 @@ def saveProject {} {
     }
 
     out write [format 'evalfile ' $projectBasename '-settings.crash\n']
+
+    userCrashFiles iter | each elem {
+        out write [format 'addCrash ' [elem key] '\nsource ' [elem key] '\n']
+    }
 
     set out [open [format $projectBasename '-settings.crash'] w]
     set i [+ 0]
