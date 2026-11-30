@@ -7,7 +7,8 @@ import crack.fs makePath, Path;
 import crack.functor Functor2;
 import crack.io cerr, Formatter, FStr, Reader, StandardFormatter, Writer;
 import crack.io.readers LineReader;
-import crack.lang CString, Exception, InvalidArgumentError, StaticString;
+import crack.lang cmp, makeHashVal, CString, Exception, InvalidArgumentError,
+    StaticString;
 import crack.math strtof;
 import crack.midi.event ChannelEvent, ControlChange, Event, Track;
 import crack.strutil split;
@@ -24,10 +25,52 @@ import .plugincmds makeComponentObj, makeEffectObj, makePluginIter;
 import .processors Component;
 import .timeseries DataPoint, TimeSeries;
 
-@import crack.ann cvars, impl, nullable;
+@import crack.ann cvars, impl, nullable, override;
 @import crash.ann function;
 
 alias EventProcessor = Functor2[void, Event, EventContext];
+
+class ControllerAttributes {
+    @cvars {
+        int trackNum;
+        String name;
+    }
+
+    int cmp(ControllerAttributes other) {
+        rc := cmp(trackNum, other.trackNum);
+        if (rc)
+            return rc;
+        rc = cmp(name, other.name);
+        return rc;
+    }
+
+    @override int cmp(Object other) {
+        if (o := ControllerAttributes.cast(other, null))
+            return cmp(o);
+        else
+            return Object.cmp(o);
+    }
+
+    @override uint makeHashVal() {
+        return makeHashVal(trackNum) ^ makeHashVal(name);
+    }
+}
+
+alias ControllerAttributesObj = ObjOf[ControllerAttributes];
+
+ControllerAttributesObj makeControllerAttributesObj(
+    ControllerAttributes attributes
+) {
+    result := ControllerAttributesObj(attributes);
+    @function(ControllerAttributes) int trackNum() { return self.trackNum }
+    @function(ControllerAttributes) String name() { return self.name }
+
+    result.define('trackNum', trackNum(attributes));
+    result.define('name', name(attributes));
+    return result;
+}
+
+
 
 @abstract class ControllerProcessor @impl EventProcessor {
     @abstract float oper .value=(float val);
@@ -37,6 +80,10 @@ alias EventProcessor = Functor2[void, Event, EventContext];
     @abstract void formatLogCommand(Formatter out, float time);
 
     @abstract void storeAutomation(TimeSeries automation);
+
+    ## Returns a collection of attributes that uniquely identify the
+    ## controller processor.
+    @abstract ControllerAttributes oper .attributes();
 }
 
 ## This class tracks all of the automation series for the project.
@@ -162,6 +209,10 @@ class Panner : DirectControllerProcessor {
     void storeAutomation(TimeSeries automation) {
         # Implement me.
     }
+
+    ControllerAttributes oper .attributes() {
+        return ControllerAttributes(track, 'pan');
+    }
 }
 
 class VolumeControl : DirectControllerProcessor {
@@ -192,6 +243,10 @@ class VolumeControl : DirectControllerProcessor {
     void storeAutomation(TimeSeries automation) {
         adapter.mixer.volAuto = automation;
     }
+
+    ControllerAttributes oper .attributes() {
+        return ControllerAttributes(track, 'volume');
+    }
 }
 
 class MasterVolumeControl : DirectControllerProcessor {
@@ -218,6 +273,10 @@ class MasterVolumeControl : DirectControllerProcessor {
 
     void storeAutomation(TimeSeries automation) {
         # Implement me.
+    }
+
+    ControllerAttributes oper .attributes() {
+        return ControllerAttributes(-1, 'volume');
     }
 }
 
@@ -362,6 +421,10 @@ class SmartController : ControllerProcessor {
 
     # And we don't store automation.
     void storeAutomation(TimeSeries automation) {}
+
+    ControllerAttributes oper .attributes() {
+        return ControllerAttributes(-1, 'smart');
+    }
 }
 
 ## Provides a Crash interface to the automation for a ControllerProcessor.
@@ -370,10 +433,6 @@ class AutomationParameter {
     @cvars {
         AutomationRecorder __rec;
         ControllerProcessor __proc;
-
-        ## The parameter name (e.g. "volume", same name as was used to obtain
-        ## the parameter).
-        String name;
     }
 
     ## Creates a new automation sequence for the parameter.
@@ -416,6 +475,25 @@ class AutomationParameter {
         }
         __rec.setTimeSeries(__proc, ts);
     }
+
+    ## Returns the parameter attributes, which are simply the
+    ## underlying ControllerProcessor attributes.
+    ControllerAttributes oper .attributes() {
+        return __proc.attributes;
+    }
+
+    int cmp(AutomationParameter other) {
+        return cmp(__proc, other.__proc);
+    }
+
+    @override int cmp(Object other) {
+        if (o := AutomationParameter.cast(other, null))
+            return cmp(o);
+        else
+            return Object.cmp(other);
+    }
+
+    @override uint makaHashVal() { return __proc.makeHashVal() }
 }
 
 alias AutomationParameterObj = ObjOf[AutomationParameter];
@@ -426,8 +504,10 @@ AutomationParameterObj makeAutomationParameterObj(AutomationParameter param) {
     @function(AutomationParameter) int _create() { self.create(); return 0 }
     @function(AutomationParameter) int _clear() { self.clear(); return 0 }
     @function(AutomationParameter) int _store() { self.store(); return 0 }
-    @function(AutomationParameter) String name() { return self.name }
     @function(AutomationParameter) bool hasData() { return self.hasData() }
+    @function(AutomationParameter) ControllerAttributesObj attributes() {
+        return makeControllerAttributesObj(self.attributes);
+    }
     @function(AutomationParameter) int write(Object obj) {
         Writer writer = Writer.cast(obj, null);
         if (!writer) {
@@ -461,8 +541,8 @@ AutomationParameterObj makeAutomationParameterObj(AutomationParameter param) {
     result.define('create', _create(param));
     result.define('clear', _clear(param));
     result.define('store', _store(param));
-    result.define('name', name(param));
     result.define('hasData', hasData(param));
+    result.define('attributes', attributes(param));
     result.define('write', write(param));
     result.define('read', read(param));
     return result;
@@ -814,8 +894,7 @@ class Project {
     ) {
         a := Array[AutomationParameter]![
             AutomationParameter(__autoRec,
-                                __channels[trackIndex].volumeControl,
-                                'volume'),
+                                __channels[trackIndex].volumeControl),
         ];
         return a.iter();
     }
@@ -944,9 +1023,7 @@ class AutoIter : Iter {
 AutomationParameterObj Project_auto(int index, String param) {
     if (param == 'volume') {
         return makeAutomationParameterObj(
-            AutomationParameter(self.autoRec,
-                                self.getVolumeControl(index),
-                                'volume')
+            AutomationParameter(self.autoRec, self.getVolumeControl(index))
         );
     } else {
         throw Exception(

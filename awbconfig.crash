@@ -993,7 +993,8 @@ def saveProject {} {
     out write [
         importer [
             format 'makeProject track vol pan gain midiTrack patterns ' \
-                'projectBasename arrangementTrack addCrash removeCrash'
+                'projectBasename arrangementTrack addCrash removeCrash ' \
+                'readAuto'
         ]
     ]
     out write 'var project [makeProject]\n'
@@ -1040,6 +1041,25 @@ def saveProject {} {
 
     out write [format 'evalfile ' $projectBasename '-settings.crash\n']
 
+    # Write automations.
+    var tracks [arrayOf [getTracks]]
+    automations iter | each elem {
+        var param [elem key]
+        var attrs [param attributes]
+        var trackName [tracks get [attrs trackNum] | getName]
+        var filename [format $trackName '.' [attrs name] '.csv']
+        if {== [elem val] modified} {
+            param write [open $filename w]
+        } elif {== [elem val] recording} {
+            param store
+            param write [open $filename w]
+        }
+        out write [
+            format 'readAuto ' [attrs trackNum] ' ' [attrs name] '\n'
+        ]
+    }
+
+    # Write user crash file sourcing and addition.
     userCrashFiles iter | each elem {
         out write [format 'addCrash ' [elem key] '\nsource ' [elem key] '\n']
     }
@@ -1065,6 +1085,23 @@ def setAudioSource {sourceItemName} {
 var _controlPanel undefined
 def getControlPanel {} {
     give $_controlPanel
+}
+
+## Map of current automations.  Keys are automation parameters, values are one
+## of:
+##      recording - the automation is actively recording.
+##      modified - the automation has been modified.
+##      active - the automation is currently active, but has not been modified
+##          and does not need to be re-saved.
+var automations [map]
+
+## Read the automation for the track and parameter.
+def readAuto {trackNum param} {
+    var auto [project auto $trackNum $param]
+    var trackName [arrayOf [getTracks] | get $trackNum | getName]
+    auto read [open [format $trackName '.' $param '.csv'] r]
+    auto store
+    automations put $auto active
 }
 
 def v {} 'Bring up the text panel UI.' {
@@ -1183,6 +1220,28 @@ def v {} 'Bring up the text panel UI.' {
             }
             EntryBar $bottomBar 1 'New name:' $callback $tracklist
         }
+
+        def addVolumeAutomation {} {
+            var sel [tracklist getSelection]
+            var param [project auto $sel volume]
+            param create
+            automations put $param recording
+        }
+
+        def commitAutomation {} {
+            automations iter | each auto {
+                var key [auto key]
+                if {auto key | hasData} {
+                    if {== [automations get $key] recording} {
+                        key store
+                        automations put $key modified
+                    }
+                } else {
+                    automations delete $key
+                }
+            }
+        }
+
         def storeTrackAsPattern {} {
             def callback {text} {
                 var eng [get_engine]
@@ -1194,10 +1253,12 @@ def v {} 'Bring up the text panel UI.' {
             }
             EntryBar $bottomBar 1 'Pattern:' $callback $tracklist
         }
+
         tracklist bind $KEY_ENTER {
             var menu [makeMenu $centerPane $tracklist $tracklist]
             menu add 'Rename track' $renameTrack
             menu add 'Do something else' [def f {} { prerr 'something else' }]
+            menu add 'Add volume automation' $addVolumeAutomation
 
             var trackIndex [tracklist getSelection]
             var track [arrayOf [getTracks] | get $trackIndex]
@@ -1243,6 +1304,7 @@ def v {} 'Bring up the text panel UI.' {
         bind $KEY_RIGHT fwd
         bind $KEY_F2 saveProject
         bind $KEY_F5 {[get_engine] resetPos}
+        bind $KEY_F9 commitAutomation
 
         # Lower-case "r" to record.
         bind 114 {[get_engine] toggleRecord}
